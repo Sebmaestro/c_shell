@@ -1,0 +1,11 @@
+# Build output
+myshell
+*.o
+*.out
+
+# Editor / OS junk
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db

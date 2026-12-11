@@ -1,6 +1,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <unistd.h>
+#include <limits.h>
+#include <sys/wait.h>
 
 #define MAX_ARGS 64
 
@@ -59,6 +62,78 @@ void debugPrintArgs(char *args[])
     printf("[DEBUG] antal ord: %d\n", d);
 }
 
+/**
+ * Fork the program
+ */
+void runCommand(char *args[])
+{
+    int pid = fork();
+
+    if (pid == -1)
+    {
+        perror("error when forking");
+        exit(1);
+    }
+    // child
+    if (pid == 0)
+    {
+        printf("In child executing -> %s\n", args[0]);
+        execvp(args[0], args);
+
+        perror(args[0]);
+        exit(1);
+    }
+    // parent
+    else if (pid > 0)
+    {
+        waitpid(pid, NULL, 0);
+    }
+}
+
+/**
+ * Prints the shell prompt, including cwd
+ */
+void printPrompt()
+{
+
+    char *buffer = malloc(sizeof(char) * PATH_MAX);
+
+    if (getcwd(buffer, PATH_MAX) == NULL)
+    {
+        perror("getcwd");
+        printf("myshell$ ");
+    }
+    else
+    {
+        printf("myshell: %s$ ", buffer);
+    }
+    free(buffer);
+}
+
+/**
+ * Runs builtin commands like cd and exit
+ */
+int runBuiltins(char *args[])
+{
+    if (strcmp(args[0], "cd") == 0)
+    {
+        if (args[1] == NULL)
+        {
+            if (chdir(getenv("HOME")) == -1)
+            {
+                perror("Changing to home directory");
+            }
+        }
+        else if (chdir(args[1]) == -1)
+        {
+            perror("change dir");
+        }
+        
+        return 0;
+    }
+    return 1;
+}
+
 int main(void)
 {
     char *buffer = NULL;
@@ -68,8 +143,9 @@ int main(void)
     // main shell loop
     while (1)
     {
-        printf("myshell$ ");
+        printPrompt();
 
+        // ctrl-D breaks loop
         if (readInputFromUser(&buffer, &size) == -1)
         {
             break;
@@ -78,14 +154,17 @@ int main(void)
         printf("Du skrev: %s\n", buffer);
 
         // Cut command up into words/args
-        if (parseCommand(buffer, args) == 0)
+        int nrOfCommands = parseCommand(buffer, args);
+        if (nrOfCommands == 0) // If no commands, continue loop from start
+        {
+            continue;
+        }
+        if(runBuiltins(args) == 0) 
         {
             continue;
         }
 
-        
-
-
+        runCommand(args);
 
         debugPrintArgs(args);
     }

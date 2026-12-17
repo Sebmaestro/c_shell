@@ -4,6 +4,7 @@
 #include <unistd.h>
 #include <limits.h>
 #include <sys/wait.h>
+#include <fcntl.h>
 
 #define MAX_ARGS 64
 
@@ -66,9 +67,52 @@ void debugPrintArgs(char *args[])
 }
 
 /**
+ *
+ *
+ */
+void applyRedirect(char *file, int nr)
+{
+
+    int fd = 0;
+
+    // Redirecting STDOUT
+    if (nr == 1)
+    {
+        if ((fd = open(file, O_WRONLY | O_CREAT | O_TRUNC, 0644)) == -1)
+        {
+            perror("open");
+            exit(1);
+        }
+
+        if (dup2(fd, STDOUT_FILENO) == -1)
+        {
+            perror("dup2");
+            exit(1);
+        }
+        close(fd);
+    }
+    // Redirecting STDIN
+    else 
+    {
+        if((fd = open(file, O_RDONLY)) == -1)
+        {
+            perror("open");
+            exit(1);
+        }
+
+        if (dup2(fd, STDIN_FILENO) == -1)
+        {
+            perror("dup2");
+            exit(1);
+        }
+        close(fd);
+    }
+}
+
+/**
  * Fork the program
  */
-void runCommand(char *args[])
+void runCommand(char *args[], char *outFile, char *inFile)
 {
     int pid = fork();
 
@@ -80,7 +124,18 @@ void runCommand(char *args[])
     // child
     if (pid == 0)
     {
-        printf("In child executing -> %s\n", args[0]);
+        // if > was found
+        if (outFile != NULL)
+        {
+            applyRedirect(outFile, 1);
+        }
+        // if < was found
+        if(inFile != NULL) 
+        {
+            applyRedirect(inFile, 2);
+        }
+
+        // printf("In child executing -> %s\n", args[0]);
         execvp(args[0], args);
 
         perror(args[0]);
@@ -146,27 +201,38 @@ int runBuiltins(char *args[])
  *
  * returns: filename
  */
-char *checkForRedirect(char *args[])
+void checkForRedirect(char *args[], char **inFile, char **outFile)
 {
-    char *fileName = NULL;
     int i = 0;
     while (args[i] != NULL)
     {
         if (strcmp(args[i], ">") == 0)
         {
-            if(args[i+1] == NULL) 
+            if (args[i + 1] == NULL)
             {
                 fprintf(stderr, "Missing filename\n");
-            } 
+            }
             else
             {
-                fileName = args[i + 1];
+                *outFile = args[i + 1];
+                args[i] = NULL;
+                // printf("outfile = %s\n", *outFile);
+            }
+        }
+        else if (strcmp(args[i], "<") == 0)
+        {
+            if (args[i + 1] == NULL)
+            {
+                fprintf(stderr, "Missing filename\n");
+            }
+            else
+            {
+                *inFile = args[i + 1];
+                args[i] = NULL;
             }
         }
         i++;
     }
-
-    return fileName;
 }
 
 int main(void)
@@ -186,11 +252,13 @@ int main(void)
             break;
         }
 
-
         // Cut command up into words/args
         int nrOfCommands = parseCommand(buffer, args);
 
-        char *fileName = checkForRedirect(args);
+        char *outFile = NULL;
+        char *inFile = NULL;
+
+        checkForRedirect(args, &inFile, &outFile);
 
         if (nrOfCommands == 0) // If no commands, continue loop from start
         {
@@ -206,7 +274,7 @@ int main(void)
             break;
         }
 
-        runCommand(args);
+        runCommand(args, outFile, inFile);
 
         // debugPrintArgs(args);
     }

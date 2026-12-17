@@ -1,6 +1,7 @@
 myshell
 *.o
 *.out
+*.txt
 
 .vscode/
 *.swp

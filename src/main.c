@@ -72,47 +72,49 @@ void debugPrintArgs(char *args[])
  */
 void applyRedirect(char *file, int nr)
 {
-
     int fd = 0;
+    int flags = 0;
+    int targetFd = 0;
 
-    // Redirecting STDOUT
+    // Redirecting STDOUT for >
     if (nr == 1)
     {
-        if ((fd = open(file, O_WRONLY | O_CREAT | O_TRUNC, 0644)) == -1)
-        {
-            perror("open");
-            exit(1);
-        }
-
-        if (dup2(fd, STDOUT_FILENO) == -1)
-        {
-            perror("dup2");
-            exit(1);
-        }
-        close(fd);
+        flags = O_WRONLY | O_CREAT | O_TRUNC;
+        targetFd = STDOUT_FILENO;
     }
-    // Redirecting STDIN
-    else 
+
+    // Redirecting STDOUT for >>
+    else if (nr == 2)
     {
-        if((fd = open(file, O_RDONLY)) == -1)
-        {
-            perror("open");
-            exit(1);
-        }
-
-        if (dup2(fd, STDIN_FILENO) == -1)
-        {
-            perror("dup2");
-            exit(1);
-        }
-        close(fd);
+        flags = O_WRONLY | O_CREAT | O_APPEND;
+        targetFd = STDOUT_FILENO;
     }
+
+    // Redirecting STDIN for <
+    else if (nr == 3)
+    {
+        flags = O_RDONLY;
+        targetFd = STDIN_FILENO;
+    }
+    
+    if ((fd = open(file, flags, 0644)) == -1)
+    {
+        perror("open");
+        exit(1);
+    }
+
+    if (dup2(fd, targetFd) == -1)
+    {
+        perror("dup2");
+        exit(1);
+    }
+    close(fd);
 }
 
 /**
  * Fork the program
  */
-void runCommand(char *args[], char *outFile, char *inFile)
+void runCommand(char *args[], char *outFile, char *inFile, int code)
 {
     int pid = fork();
 
@@ -124,15 +126,22 @@ void runCommand(char *args[], char *outFile, char *inFile)
     // child
     if (pid == 0)
     {
-        // if > was found
+        // if > or >> was found
         if (outFile != NULL)
         {
-            applyRedirect(outFile, 1);
+            if (code == 1)
+            {
+                applyRedirect(outFile, 1);
+            }
+            else if (code == 2)
+            {
+                applyRedirect(outFile, 2);
+            }
         }
         // if < was found
-        if(inFile != NULL) 
+        if (inFile != NULL)
         {
-            applyRedirect(inFile, 2);
+            applyRedirect(inFile, 3);
         }
 
         // printf("In child executing -> %s\n", args[0]);
@@ -201,12 +210,29 @@ int runBuiltins(char *args[])
  *
  * returns: filename
  */
-void checkForRedirect(char *args[], char **inFile, char **outFile)
+int checkForRedirect(char *args[], char **inFile, char **outFile)
 {
     int i = 0;
+    int outputCode = 0;
     while (args[i] != NULL)
     {
+        char **target = NULL;
         if (strcmp(args[i], ">") == 0)
+        {
+            outputCode = 1;
+            target = outFile;
+        }
+        else if (strcmp(args[i], ">>") == 0)
+        {
+            outputCode = 2;
+            target = outFile;
+        }
+        else if ((strcmp(args[i], "<")) == 0)
+        {
+            target = inFile;
+        }
+
+        if (target != NULL)
         {
             if (args[i + 1] == NULL)
             {
@@ -214,25 +240,14 @@ void checkForRedirect(char *args[], char **inFile, char **outFile)
             }
             else
             {
-                *outFile = args[i + 1];
+                *target = args[i + 1];
                 args[i] = NULL;
                 // printf("outfile = %s\n", *outFile);
             }
         }
-        else if (strcmp(args[i], "<") == 0)
-        {
-            if (args[i + 1] == NULL)
-            {
-                fprintf(stderr, "Missing filename\n");
-            }
-            else
-            {
-                *inFile = args[i + 1];
-                args[i] = NULL;
-            }
-        }
         i++;
     }
+    return outputCode;
 }
 
 int main(void)
@@ -258,9 +273,8 @@ int main(void)
         char *outFile = NULL;
         char *inFile = NULL;
 
-        checkForRedirect(args, &inFile, &outFile);
-
-        if (nrOfCommands == 0) // If no commands, continue loop from start
+        int outputCode = checkForRedirect(args, &inFile, &outFile);
+        if (nrOfCommands == 0 || args[0] == NULL) // If no commands, continue loop from start. Also checking so < > >> alone wont crash
         {
             continue;
         }
@@ -274,7 +288,7 @@ int main(void)
             break;
         }
 
-        runCommand(args, outFile, inFile);
+        runCommand(args, outFile, inFile, outputCode);
 
         // debugPrintArgs(args);
     }

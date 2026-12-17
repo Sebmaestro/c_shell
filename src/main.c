@@ -13,6 +13,7 @@
  */
 ssize_t readInputFromUser(char **buffer, size_t *size)
 {
+    // printf("%p\n", **buffer);
     ssize_t bytesRead = 0;
     bytesRead = getline(buffer, size, stdin);
 
@@ -37,7 +38,9 @@ int parseCommand(char *buffer, char *args[])
     subString = strtok(buffer, " \t");
     args[0] = subString;
     if (args[0] == NULL)
+    {
         return 0; // If empty command
+    }
     int i = 1;
     while (subString != NULL && i < MAX_ARGS)
     {
@@ -128,21 +131,53 @@ int runBuiltins(char *args[])
         {
             perror("change dir");
         }
-        
+
         return 0;
     }
+    if (strcmp(args[0], "exit") == 0)
+    {
+        return 2;
+    }
     return 1;
+}
+
+/**
+ * Checks for redirect and if found, returns the filename coming after
+ *
+ * returns: filename
+ */
+char *checkForRedirect(char *args[])
+{
+    char *fileName = NULL;
+    int i = 0;
+    while (args[i] != NULL)
+    {
+        if (strcmp(args[i], ">") == 0)
+        {
+            if(args[i+1] == NULL) 
+            {
+                fprintf(stderr, "Missing filename\n");
+            } 
+            else
+            {
+                fileName = args[i + 1];
+            }
+        }
+        i++;
+    }
+
+    return fileName;
 }
 
 int main(void)
 {
     char *buffer = NULL;
     size_t size = 0;
-    char *args[64] = {0};
 
     // main shell loop
     while (1)
     {
+        char *args[64] = {0};
         printPrompt();
 
         // ctrl-D breaks loop
@@ -151,22 +186,29 @@ int main(void)
             break;
         }
 
-        printf("Du skrev: %s\n", buffer);
 
         // Cut command up into words/args
         int nrOfCommands = parseCommand(buffer, args);
+
+        char *fileName = checkForRedirect(args);
+
         if (nrOfCommands == 0) // If no commands, continue loop from start
         {
             continue;
         }
-        if(runBuiltins(args) == 0) 
+        int code = runBuiltins(args);
+        if (code == 0)
         {
             continue;
+        }
+        else if (code == 2)
+        {
+            break;
         }
 
         runCommand(args);
 
-        debugPrintArgs(args);
+        // debugPrintArgs(args);
     }
     free(buffer);
     printf("Exiting...\n");
